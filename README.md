@@ -1,6 +1,10 @@
 # Launchbase
 
-A small Windows tray app that keeps lists of apps. One click opens every app in a
+**Open your go-to apps in one click, and close them all just as fast. No more opening and closing a bunch of apps by hand.**
+
+> **Windows 11 only.**
+
+A small Windows 11 tray app that keeps lists of apps. One click opens every app in a
 list, one after another; another click closes them all together.
 
 - Multiple named lists, each with its own **Launch all** / **Close all**
