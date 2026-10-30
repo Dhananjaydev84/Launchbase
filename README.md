@@ -23,3 +23,7 @@ npx tauri build    # release exe + installers
 ```
 
 Lists are saved to `%APPDATA%\Launchbase\config.json`.
+
+## License
+
+[MIT](LICENSE)

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { getVersion } from "@tauri-apps/api/app";
   import { api, errorText, events, type AppEntry, type CloseStatus, type Config, type StoreApp } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
   import StorePicker from "./lib/StorePicker.svelte";
@@ -11,6 +12,7 @@
   let pathInput = $state("");
   let showStore = $state(false);
   let autostart = $state(false);
+  let version = $state("");
 
   let renamingId = $state<string | null>(null);
   let renameValue = $state("");
@@ -195,6 +197,7 @@
   onMount(() => {
     api.getConfig().then((c) => (config = c));
     api.getAutostart().then((v) => (autostart = v));
+    getVersion().then((v) => (version = v));
 
     const unlisten = [
       events.launchProgress((p) => {
@@ -231,7 +234,12 @@
   <aside>
     <div class="brand">
       <span class="logo"><Icon name="play" size={12} /></span>
-      Launchbase
+      <div class="brand-text">
+        Launchbase
+        {#if version}
+          <span class="version" title="Version {version}">v{version}</span>
+        {/if}
+      </div>
     </div>
 
     <div class="section-label">Lists</div>
@@ -406,6 +414,19 @@
     font-weight: 650;
     font-size: 15px;
     padding: 2px 8px 18px;
+  }
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    line-height: 1.1;
+  }
+  .version {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--muted);
   }
   .logo {
     display: grid;
