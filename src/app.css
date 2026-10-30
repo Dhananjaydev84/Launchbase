@@ -13,6 +13,7 @@
   --danger: #d6384a;
   --danger-soft: #fde8eb;
   --ok: #1f9d61;
+  --warn: #b7791f;
   --shadow: 0 1px 2px rgb(16 18 30 / 6%), 0 4px 16px rgb(16 18 30 / 6%);
   --radius: 10px;
 
@@ -41,6 +42,7 @@
     --danger: #ff6b7c;
     --danger-soft: #3d2229;
     --ok: #3ccf8a;
+    --warn: #f0b44c;
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 20px rgb(0 0 0 / 30%);
     color-scheme: dark;
   }

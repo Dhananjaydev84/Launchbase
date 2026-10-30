@@ -10,6 +10,8 @@ export interface AppEntry {
   /** .exe path, or AppUserModelID for Store apps */
   target: string;
   enabled: boolean;
+  /** End the app if it's still running after the gentle close. */
+  forceStop: boolean;
   icon?: string | null;
 }
 
@@ -47,9 +49,11 @@ export interface LaunchFinished {
   cancelled: boolean;
 }
 
+export type CloseStatus = "closed" | "running" | "forced" | "notRunning";
+
 export interface CloseFinished {
   listId: string;
-  windows: number;
+  results: { appId: string; status: CloseStatus }[];
 }
 
 export const api = {
@@ -67,6 +71,8 @@ export const api = {
   removeApp: (listId: string, appId: string) => invoke<Config>("remove_app", { listId, appId }),
   setAppEnabled: (listId: string, appId: string, enabled: boolean) =>
     invoke<Config>("set_app_enabled", { listId, appId, enabled }),
+  setAppForceStop: (listId: string, appId: string, forceStop: boolean) =>
+    invoke<Config>("set_app_force_stop", { listId, appId, forceStop }),
 
   launchAll: (listId: string) => invoke<void>("launch_all", { listId }),
   closeAll: (listId: string) => invoke<void>("close_all", { listId }),

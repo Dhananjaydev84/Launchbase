@@ -8,7 +8,7 @@ use std::path::Path;
 
 use base64::Engine;
 use windows::core::{w, BOOL, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, SIZE, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HWND, LPARAM, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
@@ -24,9 +24,13 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
     TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::RestartManager::{
+    RmEndSession, RmRegisterResources, RmShutdown, RmStartSession, CCH_RM_SESSION_KEY,
+    RM_UNIQUE_PROCESS,
+};
 use windows::Win32::System::Threading::{
-    GetProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Shell::{
     ApplicationActivationManager, IApplicationActivationManager, IShellItemImageFactory,
@@ -118,6 +122,19 @@ pub struct ProcessInfo {
 }
 
 pub fn processes() -> Vec<ProcessInfo> {
+    snapshot()
+        .into_iter()
+        .map(|(pid, parent)| ProcessInfo { pid, parent, path: process_path(pid) })
+        .collect()
+}
+
+/// PIDs of all running processes (cheap: no path lookups).
+pub fn alive_pids() -> HashSet<u32> {
+    snapshot().into_iter().map(|(pid, _)| pid).collect()
+}
+
+/// (pid, parent pid) for every running process.
+fn snapshot() -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
@@ -129,11 +146,7 @@ pub fn processes() -> Vec<ProcessInfo> {
         };
         if Process32FirstW(snapshot, &mut entry).is_ok() {
             loop {
-                out.push(ProcessInfo {
-                    pid: entry.th32ProcessID,
-                    parent: entry.th32ParentProcessID,
-                    path: process_path(entry.th32ProcessID),
-                });
+                out.push((entry.th32ProcessID, entry.th32ParentProcessID));
                 if Process32NextW(snapshot, &mut entry).is_err() {
                     break;
                 }
@@ -170,20 +183,84 @@ struct EnumState<'a> {
     found: Vec<HWND>,
 }
 
-/// Gently closes every visible top-level window owned by `pids`, exactly like
-/// clicking its X button. Returns how many windows were asked to close.
-pub fn close_windows(pids: &HashSet<u32>) -> usize {
+/// Visible top-level windows (the ones with an X button) belonging to `pids`.
+/// An app running with none of these lives only in the tray / background.
+pub fn visible_windows(pids: &HashSet<u32>) -> Vec<HWND> {
     if pids.is_empty() {
-        return 0;
+        return Vec::new();
     }
     let mut state = EnumState { pids, found: Vec::new() };
     unsafe {
         let _ = EnumWindows(Some(enum_top_level), LPARAM(&mut state as *mut _ as isize));
-        for hwnd in &state.found {
+    }
+    state.found
+}
+
+/// Asks windows to close, exactly like clicking their X button.
+pub fn post_close(windows: &[HWND]) {
+    for hwnd in windows {
+        unsafe {
             let _ = PostMessageW(Some(*hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
-    state.found.len()
+}
+
+/// Gently closes every visible window of `pids`. Returns how many were asked.
+#[cfg(test)]
+pub fn close_windows(pids: &HashSet<u32>) -> usize {
+    let windows = visible_windows(pids);
+    post_close(&windows);
+    windows.len()
+}
+
+/// Asks processes to exit the way Windows does at sign-out (Restart Manager:
+/// WM_QUERYENDSESSION / WM_ENDSESSION to all their windows, hidden ones
+/// included). This is how tray-only apps are closed without killing them.
+/// Blocks until the apps respond; apps that refuse simply keep running.
+pub fn request_exit(pids: &[u32]) {
+    let procs: Vec<RM_UNIQUE_PROCESS> = pids
+        .iter()
+        .filter_map(|&pid| Some(RM_UNIQUE_PROCESS { dwProcessId: pid, ProcessStartTime: start_time(pid)? }))
+        .collect();
+    if procs.is_empty() {
+        return;
+    }
+    unsafe {
+        let mut session = 0u32;
+        let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+        if RmStartSession(&mut session, None, PWSTR(key.as_mut_ptr())) != ERROR_SUCCESS {
+            return;
+        }
+        if RmRegisterResources(session, None, Some(&procs), None) == ERROR_SUCCESS {
+            // No RmForceShutdown flag: apps get to decide.
+            let _ = RmShutdown(session, 0, None);
+        }
+        let _ = RmEndSession(session);
+    }
+}
+
+/// Process creation time; Restart Manager uses it to guard against PID reuse.
+fn start_time(pid: u32) -> Option<FILETIME> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut created, mut exited, mut kernel, mut user) = Default::default();
+        let ok = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(handle);
+        ok.ok()?;
+        Some(created)
+    }
+}
+
+/// Ends a process immediately (Force stop). Returns false if Windows refused.
+pub fn terminate(pid: u32) -> bool {
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+            return false;
+        };
+        let ok = TerminateProcess(handle, 1).is_ok();
+        let _ = CloseHandle(handle);
+        ok
+    }
 }
 
 unsafe extern "system" fn enum_top_level(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -532,6 +609,31 @@ mod tests {
         assert!(closed >= 1);
         std::thread::sleep(Duration::from_secs(2));
         assert!(!alive(pid), "charmap should have exited");
+
+        // Tray-only app: hide charmap's window, then use the sign-out request.
+        let pid = run_sta(|| launch_exe(r"C:\Windows\System32\charmap.exe")).unwrap().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let pids = HashSet::from([pid]);
+        for hwnd in visible_windows(&pids) {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::SW_HIDE,
+                );
+            }
+        }
+        assert!(visible_windows(&pids).is_empty(), "charmap should now look tray-only");
+        request_exit(&[pid]);
+        std::thread::sleep(Duration::from_secs(2));
+        println!("hidden charmap pid {pid}: alive after request_exit = {}", alive(pid));
+        assert!(!alive(pid), "hidden charmap should exit on the sign-out request");
+
+        // Force stop.
+        let pid = run_sta(|| launch_exe(r"C:\Windows\System32\charmap.exe")).unwrap().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(terminate(pid));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!alive(pid), "charmap should be force stopped");
 
         // Store (UWP) app: window lives inside ApplicationFrameHost.
         let pid = run_sta(|| launch_store("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")).unwrap();

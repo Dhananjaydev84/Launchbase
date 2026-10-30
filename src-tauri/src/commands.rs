@@ -141,7 +141,15 @@ pub async fn add_exe(app: AppHandle, list_id: String, path: String) -> Res<Confi
         if list.apps.iter().any(|a| a.kind == AppKind::Exe && win::normalize(&a.target) == key) {
             return Err(format!("{name} is already in this list."));
         }
-        list.apps.push(AppEntry { id: config::new_id(), name, kind: AppKind::Exe, target: path, enabled: true, icon });
+        list.apps.push(AppEntry {
+            id: config::new_id(),
+            name,
+            kind: AppKind::Exe,
+            target: path,
+            enabled: true,
+            force_stop: false,
+            icon,
+        });
         Ok(())
     })
 }
@@ -176,7 +184,15 @@ pub fn add_store_app(app: AppHandle, list_id: String, aumid: String, name: Strin
         if list.apps.iter().any(|a| a.kind == AppKind::Store && a.target.eq_ignore_ascii_case(&aumid)) {
             return Err(format!("{name} is already in this list."));
         }
-        list.apps.push(AppEntry { id: config::new_id(), name, kind: AppKind::Store, target: aumid, enabled: true, icon });
+        list.apps.push(AppEntry {
+            id: config::new_id(),
+            name,
+            kind: AppKind::Store,
+            target: aumid,
+            enabled: true,
+            force_stop: false,
+            icon,
+        });
         Ok(())
     })
 }
@@ -195,6 +211,16 @@ pub fn set_app_enabled(app: AppHandle, list_id: String, app_id: String, enabled:
         let list = list_mut(cfg, &list_id)?;
         let entry = list.apps.iter_mut().find(|a| a.id == app_id).ok_or("That app is no longer in the list.")?;
         entry.enabled = enabled;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn set_app_force_stop(app: AppHandle, list_id: String, app_id: String, force_stop: bool) -> Res<Config> {
+    mutate(&app, |cfg| {
+        let list = list_mut(cfg, &list_id)?;
+        let entry = list.apps.iter_mut().find(|a| a.id == app_id).ok_or("That app is no longer in the list.")?;
+        entry.force_stop = force_stop;
         Ok(())
     })
 }
@@ -225,7 +251,15 @@ struct LaunchFinished {
 #[serde(rename_all = "camelCase")]
 struct CloseFinished {
     list_id: String,
-    windows: usize,
+    results: Vec<CloseResult>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloseResult {
+    app_id: String,
+    /// "closed" | "running" | "forced" | "notRunning"
+    status: &'static str,
 }
 
 fn enabled_apps(app: &AppHandle, list_id: &str) -> Res<Vec<AppEntry>> {
@@ -339,42 +373,126 @@ pub fn start_close(app: &AppHandle, list_id: &str) -> Res<()> {
     let list_id = list_id.to_string();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        let windows = close_apps(&state, &apps);
-        let _ = app.emit("close-finished", CloseFinished { list_id, windows });
+        let results = close_apps(&state, &apps);
+        let _ = app.emit("close-finished", CloseFinished { list_id, results });
     });
     Ok(())
 }
 
-fn close_apps(state: &AppState, apps: &[AppEntry]) -> usize {
-    let procs = win::processes();
-    let alive: HashSet<u32> = procs.iter().map(|p| p.pid).collect();
-    let mut targets = HashSet::new();
-    let mut tracked = state.tracked.lock().unwrap();
+/// How long apps get to exit after each gentle request.
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
-    for entry in apps {
-        let launched = tracked.remove(&track_key(entry)).unwrap_or_default();
+/// Closes each app as gently as it allows:
+/// 1. apps with windows get WM_CLOSE (like clicking X); tray-only apps get the
+///    sign-out request (Restart Manager);
+/// 2. apps that hid to the tray instead of exiting get the sign-out request too;
+/// 3. anything still running is force-stopped only if its Force stop box is ticked.
+fn close_apps(state: &AppState, apps: &[AppEntry]) -> Vec<CloseResult> {
+    let groups: Vec<(&AppEntry, HashSet<u32>)> = {
+        let procs = win::processes();
+        let mut tracked = state.tracked.lock().unwrap();
+        apps.iter().map(|entry| (entry, app_processes(entry, &procs, &mut tracked))).collect()
+    };
+    let all: HashSet<u32> = groups.iter().flat_map(|(_, pids)| pids.iter().copied()).collect();
 
-        // 1. The processes we started, if still running.
-        targets.extend(launched.iter().copied().filter(|pid| alive.contains(pid)));
-        // 2. Launcher fallback: whatever those processes started before exiting…
-        targets.extend(procs.iter().filter(|p| launched.contains(&p.parent)).map(|p| p.pid));
-        // …and anything running from the listed app itself.
-        let matcher = (entry.kind == AppKind::Exe).then(|| win::ExeMatcher::new(&entry.target));
-        for p in &procs {
-            let Some(path) = &p.path else { continue };
-            let hit = match &matcher {
-                Some(m) => m.matches(path),
-                None => win::store_app_matches(&entry.target, path),
+    // Round 1.
+    let mut sent_exit = HashSet::new();
+    let mut exit_pids = Vec::new();
+    for (i, (_, pids)) in groups.iter().enumerate() {
+        let windows = win::visible_windows(pids);
+        if windows.is_empty() {
+            sent_exit.insert(i);
+            exit_pids.extend(pids.iter().copied());
+        } else {
+            win::post_close(&windows);
+        }
+    }
+    win::request_exit(&exit_pids);
+    wait_for_exit(&all, CLOSE_WAIT);
+
+    // Round 2: closed their window but are still running in the tray (Discord, Steam…).
+    let alive = win::alive_pids();
+    let mut exit_pids = Vec::new();
+    for (i, (_, pids)) in groups.iter().enumerate() {
+        let live: HashSet<u32> = pids.intersection(&alive).copied().collect();
+        if !sent_exit.contains(&i) && !live.is_empty() && win::visible_windows(&live).is_empty() {
+            exit_pids.extend(live);
+        }
+    }
+    if !exit_pids.is_empty() {
+        win::request_exit(&exit_pids);
+        wait_for_exit(&all, CLOSE_WAIT);
+    }
+
+    // Round 3: report, force-stopping survivors where the user asked for it.
+    let alive = win::alive_pids();
+    let mut forced_any = false;
+    let mut results: Vec<(String, &'static str, Vec<u32>)> = groups
+        .iter()
+        .map(|(entry, pids)| {
+            let live: Vec<u32> = pids.iter().copied().filter(|p| alive.contains(p)).collect();
+            let status = if pids.is_empty() {
+                "notRunning"
+            } else if live.is_empty() {
+                "closed"
+            } else if entry.force_stop {
+                live.iter().for_each(|&pid| {
+                    win::terminate(pid);
+                });
+                forced_any = true;
+                "forced"
+            } else {
+                "running"
             };
-            if hit {
-                targets.insert(p.pid);
+            (entry.id.clone(), status, live)
+        })
+        .collect();
+
+    // A force stop Windows refused (e.g. an app running as admin) is still running.
+    if forced_any {
+        std::thread::sleep(Duration::from_millis(500));
+        let alive = win::alive_pids();
+        for (_, status, live) in &mut results {
+            if *status == "forced" && live.iter().any(|p| alive.contains(p)) {
+                *status = "running";
             }
         }
     }
-    drop(tracked);
+    results.into_iter().map(|(app_id, status, _)| CloseResult { app_id, status }).collect()
+}
 
-    targets.remove(&std::process::id());
-    win::close_windows(&targets)
+/// The running processes that belong to a listed app.
+fn app_processes(
+    entry: &AppEntry,
+    procs: &[win::ProcessInfo],
+    tracked: &mut std::collections::HashMap<String, Vec<u32>>,
+) -> HashSet<u32> {
+    let launched = tracked.remove(&track_key(entry)).unwrap_or_default();
+    let mut pids = HashSet::new();
+    for p in procs {
+        // The processes we started, plus anything they started (launcher fallback)…
+        let ours = launched.contains(&p.pid) || launched.contains(&p.parent);
+        // …and anything running from the listed app itself.
+        let same_app = p.path.as_deref().is_some_and(|path| match entry.kind {
+            AppKind::Exe => win::ExeMatcher::new(&entry.target).matches(path),
+            AppKind::Store => win::store_app_matches(&entry.target, path),
+        });
+        if ours || same_app {
+            pids.insert(p.pid);
+        }
+    }
+    pids.remove(&std::process::id());
+    pids
+}
+
+/// Waits until none of `pids` are running, or `max` has passed.
+fn wait_for_exit(pids: &HashSet<u32>, max: Duration) {
+    let step = Duration::from_millis(200);
+    let mut waited = Duration::ZERO;
+    while waited < max && !win::alive_pids().is_disjoint(pids) {
+        std::thread::sleep(step);
+        waited += step;
+    }
 }
 
 // ----------------------------------------------------------------- settings

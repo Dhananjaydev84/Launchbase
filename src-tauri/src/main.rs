@@ -138,6 +138,7 @@ fn main() {
             commands::add_store_app,
             commands::remove_app,
             commands::set_app_enabled,
+            commands::set_app_force_stop,
             commands::launch_all,
             commands::close_all,
             commands::get_autostart,

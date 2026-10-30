@@ -20,6 +20,9 @@ pub struct AppEntry {
     /// Full .exe path for `Exe`, AppUserModelID for `Store`.
     pub target: String,
     pub enabled: bool,
+    /// If the app is still running after the gentle close, Close all ends it.
+    #[serde(default)]
+    pub force_stop: bool,
     /// PNG data URL, extracted when the app is added.
     #[serde(default)]
     pub icon: Option<String>,

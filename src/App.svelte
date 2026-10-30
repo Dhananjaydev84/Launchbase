@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorText, events, type AppEntry, type Config, type StoreApp } from "./lib/api";
+  import { api, errorText, events, type AppEntry, type CloseStatus, type Config, type StoreApp } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
   import StorePicker from "./lib/StorePicker.svelte";
 
@@ -18,7 +18,18 @@
 
   // Launch progress, driven by backend events.
   let launching = $state<{ listId: string; index: number; total: number; appId: string } | null>(null);
-  let appStatus = $state<Record<string, { status: "launching" | "ok" | "error"; message?: string | null }>>({});
+  type RowStatus = "launching" | "ok" | "error" | CloseStatus;
+  let appStatus = $state<Record<string, { status: RowStatus; message?: string | null }>>({});
+
+  const statusLabel: Record<RowStatus, string> = {
+    launching: "Launching…",
+    ok: "Launched",
+    error: "Failed",
+    closed: "Closed",
+    running: "Still running",
+    forced: "Force stopped",
+    notRunning: "Wasn't running",
+  };
   let closing = $state<string | null>(null);
 
   let toast = $state<{ kind: "info" | "error"; text: string } | null>(null);
@@ -117,6 +128,12 @@
     await update(() => api.setAppEnabled(listId, app.id, !app.enabled));
   }
 
+  async function toggleForce(app: AppEntry) {
+    if (!list) return;
+    const listId = list.id;
+    await update(() => api.setAppForceStop(listId, app.id, !app.forceStop));
+  }
+
   async function remove(app: AppEntry) {
     if (!list) return;
     const listId = list.id;
@@ -193,8 +210,15 @@
       }),
       events.closeFinished((p) => {
         closing = null;
-        appStatus = {};
-        notify(p.windows === 0 ? "Nothing to close — none of these apps have open windows." : `Asked ${p.windows} window${p.windows === 1 ? "" : "s"} to close.`);
+        appStatus = Object.fromEntries(p.results.map((r) => [r.appId, { status: r.status }]));
+        const count = (s: CloseStatus) => p.results.filter((r) => r.status === s).length;
+        const parts = [
+          count("closed") && `${count("closed")} closed`,
+          count("forced") && `${count("forced")} force stopped`,
+          count("running") && `${count("running")} still running`,
+        ].filter(Boolean);
+        if (parts.length === 0) notify("None of these apps were running.");
+        else notify(parts.join(" · "), count("running") ? "error" : "info");
       }),
       events.trayError((m) => notify(m, "error")),
     ];
@@ -295,10 +319,23 @@
               <div class="sub" title={subtitle(app)}>{subtitle(app)}</div>
             </div>
             {#if st}
-              <span class="status {st.status}" title={st.message ?? ""}>
-                {st.status === "launching" ? "Launching…" : st.status === "ok" ? "Launched" : `Failed: ${st.message ?? "error"}`}
+              <span
+                class="status {st.status}"
+                title={st.status === "running"
+                  ? "It didn't close on its own. Tick Force stop to end it next time."
+                  : (st.message ?? "")}
+              >
+                {statusLabel[st.status]}{st.status === "error" && st.message ? `: ${st.message}` : ""}
               </span>
             {/if}
+            <label
+              class="force"
+              class:on={app.forceStop}
+              title="If this app is still running after being asked to close, end it. Unsaved work in it is lost."
+            >
+              <input type="checkbox" checked={app.forceStop} onchange={() => toggleForce(app)} />
+              Force stop
+            </label>
             <button
               class="switch"
               role="switch"
@@ -319,8 +356,8 @@
       </section>
 
       <footer>
-        <button class="primary" onclick={launchAll} disabled={!!launching || enabledCount === 0}>
-          <Icon name="play" size={14} /> Launch all
+        <button class="danger" onclick={closeAll} disabled={enabledCount === 0 || closing !== null}>
+          <Icon name="stop" size={12} /> Close all
         </button>
         <div class="progress">
           {#if launching}
@@ -330,8 +367,8 @@
             <span class="spinner"></span> Closing…
           {/if}
         </div>
-        <button class="danger" onclick={closeAll} disabled={enabledCount === 0 || closing !== null}>
-          <Icon name="stop" size={12} /> Close all
+        <button class="primary" onclick={launchAll} disabled={!!launching || enabledCount === 0}>
+          <Icon name="play" size={14} /> Launch all
         </button>
       </footer>
     {/if}
@@ -696,9 +733,38 @@
     color: var(--ok);
     background: color-mix(in srgb, var(--ok) 12%, transparent);
   }
-  .status.error {
+  .status.error,
+  .status.forced {
     color: var(--danger);
     background: var(--danger-soft);
+  }
+  .status.running {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+  }
+  .force {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+  .force:hover {
+    background: var(--surface-2);
+  }
+  .force.on {
+    color: var(--danger);
+  }
+  .force input {
+    margin: 0;
+    width: 14px;
+    height: 14px;
+    accent-color: var(--danger);
+    cursor: pointer;
   }
   .remove {
     display: grid;
@@ -747,6 +813,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 9px;
     color: var(--muted);
     font-size: 13px;
