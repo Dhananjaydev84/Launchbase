@@ -72,7 +72,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
 
     TrayIconBuilder::with_id("main")
-        .icon(app.default_window_icon().cloned().expect("app icon missing"))
+        .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("Launchbase")
         .menu(&menu)
         .show_menu_on_left_click(false)

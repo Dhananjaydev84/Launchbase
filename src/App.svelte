@@ -4,6 +4,7 @@
   import { api, errorText, events, type AppEntry, type CloseStatus, type Config, type StoreApp } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
   import StorePicker from "./lib/StorePicker.svelte";
+  import logoUrl from "./assets/logo.png";
 
   let config = $state<Config | null>(null);
   let list = $derived(config?.lists.find((l) => l.id === config?.selectedListId) ?? config?.lists[0]);
@@ -233,13 +234,10 @@
   <!-- ============================================================ sidebar -->
   <aside>
     <div class="brand">
-      <span class="logo"><Icon name="play" size={12} /></span>
-      <div class="brand-text">
-        Launchbase
-        {#if version}
-          <span class="version" title="Version {version}">v{version}</span>
-        {/if}
-      </div>
+      <img class="logo" src={logoUrl} alt="Launchbase" draggable="false" />
+      {#if version}
+        <span class="version" title="Version {version}">v{version}</span>
+      {/if}
     </div>
 
     <div class="section-label">Lists</div>
@@ -409,18 +407,10 @@
   }
   .brand {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 650;
-    font-size: 15px;
-    padding: 2px 8px 18px;
-  }
-  .brand-text {
-    display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 3px;
-    line-height: 1.1;
+    gap: 4px;
+    padding: 2px 8px 18px;
   }
   .version {
     font-size: 11px;
@@ -429,13 +419,9 @@
     color: var(--muted);
   }
   .logo {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    color: #fff;
-    background: linear-gradient(135deg, #6d5dfc, #3b82f6);
+    display: block;
+    width: 100%;
+    height: auto;
   }
   .section-label {
     font-size: 11px;
@@ -856,7 +842,7 @@
     border: 0;
     background: var(--accent);
     color: var(--accent-text);
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent);
   }
   .primary:hover:not(:disabled) {
     background: var(--accent-hover);

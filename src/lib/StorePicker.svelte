@@ -116,7 +116,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgb(10 12 20 / 45%);
+    background: rgb(0 0 0 / 60%);
     display: grid;
     place-items: center;
     padding: 24px;
