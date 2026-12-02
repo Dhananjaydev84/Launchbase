@@ -48,5 +48,4 @@ list, one after another; another click closes them all together.
 - Start with Windows (setting, off by default), starts hidden in tray.
 
 ## Later (not in v1)
-`.lnk` shortcuts, launch arguments, run as admin, drag to reorder, custom delay,
-auto-launch a list at login, running/stopped status, force close.
+Drag to reorder.
