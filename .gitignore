@@ -2,3 +2,6 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+
+# Personal notes
+BEFORE_MAKING_PUBLIC.md
