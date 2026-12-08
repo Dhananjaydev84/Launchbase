@@ -50,5 +50,7 @@ jobs:
         with:
           files: ${{ env.EXE_NAME }}
           generate_release_notes: true
-          # Tags with a dash (e.g. v0.1.0-beta.1) are marked as pre-release
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # Always a normal release (betas included) so it shows as "Latest"
+          # in the repo sidebar
+          prerelease: false
+          make_latest: true
