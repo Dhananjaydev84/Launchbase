@@ -2,14 +2,15 @@
 
 ## Supported Versions
 
-Launchbase is in beta and is built from source. Only the latest code on the
-`main` branch gets security fixes. If you found a problem in an older build,
-please check whether it still happens on the latest `main` first.
+Launchbase is in beta. Security fixes go into the latest release and the
+`main` branch. If you found a problem in an older release, please check whether
+it still happens in the [latest release](https://github.com/Dhananjaydev84/Launchbase/releases/latest) first.
 
-| Version                 | Supported          |
-| ----------------------- | ------------------ |
-| Latest `main`           | :white_check_mark: |
-| `0.1.0-beta.1` and older builds | :x:        |
+| Version                         | Supported          |
+| ------------------------------- | ------------------ |
+| Latest release                  | :white_check_mark: |
+| Latest `main`                   | :white_check_mark: |
+| Older releases and builds       | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -20,7 +21,8 @@ Report privately through GitHub instead:
 1. Go to the [Security tab](https://github.com/Dhananjaydev84/Launchbase/security) of this repository.
 2. Click **Report a vulnerability**.
 3. Describe the problem, how to reproduce it, and what an attacker could do with it.
-   Include your Windows version and the Launchbase commit you built from.
+   Include your Windows version and the Launchbase version you're using (or the
+   commit you built from).
 
 ### What to expect
 
@@ -29,7 +31,7 @@ Launchbase is maintained by one person in their spare time, so these are best-ef
 - **Acknowledgement** within 7 days of your report.
 - **Updates** at least every 14 days while it's being looked at.
 - **If accepted:** I'll work on a fix, credit you in the fix (unless you'd rather
-  not be named), and publish a security advisory once the fix is on `main`.
+  not be named), and publish a security advisory once the fix is in a release.
 - **If declined:** I'll explain why, for example if it's out of scope or needs
   the attacker to already control your account.
 

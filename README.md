@@ -18,9 +18,25 @@ Built with Rust + Tauri 2 and Svelte 5. See [SPEC.md](SPEC.md) for details.
 
 ## Installation
 
-Launchbase is built from source. It takes a few minutes the first time.
+### Download (recommended)
 
-### Prerequisites
+1. Go to the **[latest release](https://github.com/Dhananjaydev84/Launchbase/releases/latest)**.
+2. Under **Assets**, download `Launchbase-vX.Y.Z.exe` (the version number changes with each release).
+3. Double-click the downloaded file to start Launchbase. There's nothing to install: it's a single standalone file.
+
+You can move the exe anywhere you like (for example `C:\Apps\Launchbase\`) and pin it to Start or the taskbar. To have it start with Windows, turn on **Start with Windows** in the app.
+
+Your lists are saved to `%APPDATA%\Launchbase\config.json`, so they're kept when you move the exe or replace it with a newer version.
+
+> **"Blocked by Smart App Control" or "Windows protected your PC"?** Launchbase isn't code-signed yet, so Windows may warn about it. On the SmartScreen warning, click **More info → Run anyway**. Smart App Control can block unsigned apps outright; it can be turned off in **Windows Security → App & browser control**.
+
+**Updating:** download the newer exe from the latest release and use it in place of the old one. Your lists carry over.
+
+### Build from source
+
+If you'd rather build Launchbase yourself, it takes a few minutes the first time.
+
+#### Prerequisites
 
 Install these once:
 
@@ -31,7 +47,7 @@ Install these once:
 
 Restart your terminal after installing these so it picks them up.
 
-### Build
+#### Build
 
 Open PowerShell or Command Prompt and run:
 
@@ -44,7 +60,7 @@ npx tauri build --no-bundle
 
 The first build downloads and compiles everything, which takes about 5 minutes. Later builds are faster.
 
-### Run
+#### Run
 
 When the build finishes, the app is at:
 
@@ -52,11 +68,7 @@ When the build finishes, the app is at:
 Launchbase\src-tauri\target\release\launchbase.exe
 ```
 
-Double-click `launchbase.exe` to start it. It's a single standalone file, so you can copy it anywhere you like (for example `C:\Apps\Launchbase\`) and pin it to Start or the taskbar. To have it start with Windows, turn on **Start with Windows** in the app.
-
-Your lists are saved to `%APPDATA%\Launchbase\config.json`, so they're kept if you move or rebuild the exe.
-
-> **"Blocked by Smart App Control" or "Windows protected your PC"?** Launchbase isn't code-signed yet, so Windows may warn about it. On the SmartScreen warning, click **More info → Run anyway**. Smart App Control can block unsigned apps outright; it can be turned off in **Windows Security → App & browser control**.
+Double-click `launchbase.exe` to start it. It works the same as the downloaded exe, so the notes above about moving it, starting with Windows and the Windows warning apply here too.
 
 ## Development
 
