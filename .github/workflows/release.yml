@@ -1,0 +1,54 @@
+name: Release
+
+# Runs only when a version tag is pushed, e.g.:
+#   git tag v0.1.0-beta.1
+#   git push origin v0.1.0-beta.1
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # needed to create the release and upload the exe
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build exe (no installer)
+        run: npx tauri build --no-bundle
+
+      - name: Rename exe with version
+        shell: pwsh
+        run: |
+          $name = "Launchbase-${{ github.ref_name }}.exe"
+          Copy-Item src-tauri/target/release/launchbase.exe $name
+          "EXE_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.EXE_NAME }}
+          generate_release_notes: true
+          # Tags with a dash (e.g. v0.1.0-beta.1) are marked as pre-release
+          prerelease: ${{ contains(github.ref_name, '-') }}
