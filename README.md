@@ -81,3 +81,9 @@ npx tauri dev
 ## License
 
 [MIT](LICENSE)
+
+## A note from the developer
+
+Launchbase is built and maintained by one college student in their spare time. Classes and exams come first, so new features, bug fixes and replies to issues may take a while. Thanks for your patience!
+
+Bug reports and ideas are welcome: open an [issue](https://github.com/Dhananjaydev84/Launchbase/issues), and I'll get to it when I can. For security problems, please follow [SECURITY.md](SECURITY.md) instead.
